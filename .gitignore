@@ -3,3 +3,6 @@
 /config.yaml
 /node_modules/
 /credentials.json
+/phanthy-account-*.json
+!/phanthy-account-a.example.json
+/out/

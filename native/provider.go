@@ -1,0 +1,280 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const provider = "phanthy-bridge"
+
+var version = "0.2.0"
+var bridgeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
+
+var client = &http.Client{
+	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 120 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+type rpcError struct {
+	Code              string `json:"code"`
+	Message           string `json:"message"`
+	HTTPStatus        int    `json:"http_status"`
+	RetryAfterSeconds int    `json:"retry_after_seconds,omitempty"`
+}
+
+func (err *rpcError) Error() string { return err.Message }
+
+type envelope struct {
+	OK     bool      `json:"ok"`
+	Result any       `json:"result,omitempty"`
+	Error  *rpcError `json:"error,omitempty"`
+}
+
+type credential struct {
+	Type     string            `json:"type"`
+	Label    string            `json:"label"`
+	Port     int               `json:"bridge_port"`
+	Key      string            `json:"bridge_key"`
+	Models   map[string]string `json:"models"`
+	Disabled bool              `json:"disabled"`
+}
+
+func (c credential) valid() bool {
+	return c.Type == provider && c.Port >= 1024 && c.Port <= 65535 &&
+		bridgeKey.MatchString(c.Key) && len(c.Models) > 0
+}
+
+func registration() any {
+	return map[string]any{
+		"schema_version": 11,
+		"metadata": map[string]any{
+			"Name": "Phanthy Bridge", "Version": version, "Author": "baize7815",
+			"GitHubRepository": "https://github.com/baize7815/phanthy-cpa",
+		},
+		"capabilities": map[string]any{
+			"auth_provider": true, "model_provider": true, "executor": true,
+			"executor_model_scope":    "oauth",
+			"executor_input_formats":  []string{"chat-completions"},
+			"executor_output_formats": []string{"chat-completions"},
+		},
+	}
+}
+
+func handle(r *runtime, method string, raw []byte) (any, error) {
+	switch method {
+	case "executor.identifier", "auth.identifier":
+		return map[string]any{"identifier": provider}, nil
+	case "auth.parse":
+		return parseAuth(raw)
+	case "auth.refresh":
+		return map[string]any{"NextRefreshAfter": time.Now().Add(24 * time.Hour)}, nil
+	case "auth.login.start", "auth.login.poll":
+		return nil, &rpcError{"pcl_login_required", "Use pcl login on the bridge host, then upload the bridge credential in CPA.", 400, 0}
+	case "model.static":
+		return map[string]any{"Provider": provider}, nil
+	case "model.for_auth":
+		return modelsForAuth(raw)
+	case "executor.execute", "executor.execute_stream":
+		return execute(r, raw, method == "executor.execute_stream")
+	default:
+		return nil, &rpcError{"unsupported_method", "This operation is unavailable for Phanthy Bridge.", 501, 0}
+	}
+}
+
+func parseAuth(raw []byte) (any, error) {
+	var request struct {
+		FileName string
+		RawJSON  []byte
+	}
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return nil, errors.New("CPA supplied an invalid auth parse request")
+	}
+	var c credential
+	if err := json.Unmarshal(request.RawJSON, &c); err != nil || c.Type != provider {
+		return map[string]any{"Handled": false}, nil
+	}
+	if !c.valid() {
+		return nil, errors.New("invalid Phanthy Bridge credential: check bridge_port, bridge_key and models")
+	}
+	for alias, model := range c.Models {
+		if alias == "" || model == "" || strings.TrimSpace(alias) != alias || strings.TrimSpace(model) != model {
+			return nil, errors.New("invalid model alias or PCL model ID")
+		}
+	}
+	name := filepath.Base(request.FileName)
+	if name == "." || name == "" {
+		return nil, errors.New("Phanthy Bridge needs an auth file name")
+	}
+	label := c.Label
+	if label == "" {
+		label = strings.TrimSuffix(name, ".json")
+	}
+	return map[string]any{
+		"Handled": true,
+		"Auth": map[string]any{
+			"Provider": provider, "ID": name, "FileName": name, "Label": label,
+			"Disabled": c.Disabled, "StorageJSON": request.RawJSON,
+			"Attributes":       map[string]string{"auth_provider": provider},
+			"NextRefreshAfter": time.Now().Add(24 * time.Hour),
+		},
+	}, nil
+}
+
+func modelsForAuth(raw []byte) (any, error) {
+	var request struct{ StorageJSON []byte }
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return nil, errors.New("CPA supplied an invalid model discovery request")
+	}
+	models := make([]map[string]string, 0)
+	var c credential
+	if json.Unmarshal(request.StorageJSON, &c) == nil && c.valid() {
+		for alias := range c.Models {
+			models = append(models, map[string]string{
+				"ID": alias, "Name": alias, "Object": "model", "OwnedBy": provider, "Type": provider,
+			})
+		}
+	}
+	return map[string]any{"Provider": provider, "Models": models}, nil
+}
+
+func execute(r *runtime, raw []byte, stream bool) (any, error) {
+	var request struct {
+		Model       string
+		Payload     []byte
+		StorageJSON []byte
+		StreamID    string `json:"stream_id"`
+		CallbackID  string `json:"host_callback_id"`
+	}
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return nil, &rpcError{"invalid_request", "CPA supplied an invalid chat request.", 400, 0}
+	}
+	var c credential
+	if json.Unmarshal(request.StorageJSON, &c) != nil || !c.valid() {
+		return nil, &rpcError{"auth_error", "Phanthy Bridge credential is missing or invalid.", 401, 0}
+	}
+	model := c.Models[request.Model]
+	if model == "" {
+		return nil, &rpcError{"model_not_found", "This model is unavailable for the selected bridge account.", 404, 0}
+	}
+	var body map[string]json.RawMessage
+	if json.Unmarshal(request.Payload, &body) != nil || body == nil {
+		return nil, &rpcError{"invalid_request", "Expected a Chat Completions JSON payload.", 400, 0}
+	}
+	body["model"], _ = json.Marshal(model)
+	body["stream"], _ = json.Marshal(stream)
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	if stream && request.StreamID == "" {
+		return nil, errors.New("CPA supplied no stream ID")
+	}
+	ctx, cancel := context.WithCancel(r.ctx)
+	if request.CallbackID != "" {
+		r.active.Add(1)
+		go r.watchRequest(ctx, cancel, request.CallbackID)
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", c.Port)
+	httpRequest, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	httpRequest.Header.Set("Authorization", "Bearer "+c.Key)
+	httpRequest.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(httpRequest)
+	if err != nil {
+		cancel()
+		return nil, &rpcError{"bridge_unavailable", "Phanthy bridge did not respond. Check the PCL sidecar listening on the configured port.", 502, 0}
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		response.Body.Close()
+		cancel()
+		retryAfter, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+		status := response.StatusCode
+		if status < 400 {
+			status = 502
+		}
+		return nil, &rpcError{"bridge_error", fmt.Sprintf("Phanthy bridge returned HTTP %d.", response.StatusCode), status, retryAfter}
+	}
+	if stream {
+		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
+			response.Body.Close()
+			cancel()
+			return nil, &rpcError{"invalid_stream", "Phanthy bridge did not return an event stream.", 502, 0}
+		}
+		r.active.Add(1)
+		go func() {
+			defer r.active.Done()
+			defer cancel()
+			defer response.Body.Close()
+			r.forwardStream(ctx, response.Body, request.StreamID)
+		}()
+		return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}}}, nil
+	}
+	defer cancel()
+	defer response.Body.Close()
+	result, err := io.ReadAll(io.LimitReader(response.Body, 32<<20))
+	if err != nil || !json.Valid(result) {
+		return nil, &rpcError{"invalid_response", "Phanthy bridge did not return a complete JSON response.", 502, 0}
+	}
+	return map[string]any{"Payload": result, "Headers": http.Header{"Content-Type": {"application/json"}}}, nil
+}
+
+func (r *runtime) watchRequest(ctx context.Context, cancel context.CancelFunc, id string) {
+	defer r.active.Done()
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			var result struct{ Done bool }
+			if err := r.callHost("host.context.done", map[string]string{"host_callback_id": id}, &result); err != nil || result.Done {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func (r *runtime) forwardStream(ctx context.Context, body io.Reader, streamID string) {
+	closeArgs := map[string]any{"stream_id": streamID}
+	defer func() { _ = r.callHost("host.stream.close", closeArgs, nil) }()
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 4096), 16<<20)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		err := r.callHost("host.stream.emit", map[string]any{
+			"stream_id": streamID, "payload": []byte(line + "\n\n"),
+		}, nil)
+		if err != nil || strings.TrimSpace(strings.TrimPrefix(line, "data:")) == "[DONE]" {
+			return
+		}
+	}
+	if ctx.Err() == nil {
+		closeArgs["error"] = "Phanthy stream ended without a completion marker."
+	}
+}

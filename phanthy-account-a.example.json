@@ -1,0 +1,9 @@
+{
+  "type": "phanthy-bridge",
+  "label": "Phanthy Account A",
+  "bridge_port": 8821,
+  "bridge_key": "REPLACE_WITH_THE_SIDECAR_BRIDGE_KEY",
+  "models": {
+    "phanthy-chat": "REPLACE_WITH_PCL_MODEL_ID"
+  }
+}

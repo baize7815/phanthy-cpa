@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "phanthy-bridge",
+      "name": "Phanthy Bridge",
+      "description": "Routes CLIProxyAPI requests through a local Phanthy Code Launcher sidecar, with independent credentials and account rotation.",
+      "author": "baize7815",
+      "repository": "https://github.com/baize7815/phanthy-cpa",
+      "homepage": "https://github.com/baize7815/phanthy-cpa",
+      "tags": ["provider", "phanthy", "cliproxyapi"],
+      "install": { "type": "github-release" }
+    }
+  ]
+}

@@ -1,8 +1,22 @@
 # Phanthy 账号接入 CLIProxyAPI
 
-这个原型使用 Phanthy 官网链接的 [Phanthy Code Launcher（PCL）](https://www.npmjs.com/package/phanthy-code-launcher) 完成网页授权、读取账号模型目录、续期和发起模型请求。适配器从 PCL 为 OpenCode 启动的临时代理取得连接，仅在本机向 CPA 提供 OpenAI Chat Completions。CPA 可按现有配置轮询多个账号。当前交付形态是本机侧车，需要 Node 和 PCL。
+这个项目使用 Phanthy 官网链接的 [Phanthy Code Launcher（PCL）](https://www.npmjs.com/package/phanthy-code-launcher) 完成网页授权、读取账号模型目录、续期和发起模型请求。侧车从 PCL 为 OpenCode 启动的临时代理取得连接，在本机向 CPA 提供 OpenAI Chat Completions。原生插件把每个桥接账号交给 CPA 独立管理和轮询。账号登录和续期由云端侧车持有，需要 Node 和 PCL。
 
 [Phanthy 个人套餐](https://code.phanthy.com/token-plan) 将 CLI 权益列在标准版和专业版。先用一个有 CLI 权益的账号验证服务端允许该部署、实际模型请求成功并扣到预期的积分池。浏览器授权成功、模型在目录里和实际能够推理是三个不同的验证点。
+
+## CPA 插件商店安装
+
+适用 CPA v8.1.25 或更新版本。打开 CPA 的「插件商店 → 插件源」，添加以下地址。刷新后搜索 **Phanthy Bridge**，安装并启用。发布包支持 Linux amd64、Linux arm64 和 Windows amd64。
+
+```text
+https://raw.githubusercontent.com/baize7815/phanthy-cpa/main/registry.json
+```
+
+1. 按下方「Linux 云端」的前三步完成 `pcl login` 并启动侧车。插件和侧车需要共享 `127.0.0.1`。登录时使用你自己电脑上的浏览器。
+2. 在服务器上请求侧车的 `GET /v1/models`，从返回结果选模型。将 [账号文件示例](phanthy-account-a.example.json) 中的端口、桥接密钥和实际模型 ID 换成你的配置，通过 CPA「凭证文件」上传为 `phanthy-account-a.json`。
+3. 用 CPA 请求 `phanthy-chat`。多个账号使用独立的侧车和账号文件，可以用相同别名加入 CPA 轮询。通过原生插件接入时，CPA 直接读取凭证文件中的模型映射。
+
+原生插件的「Phanthy Bridge」负责账号解析、模型注册和请求转发。浏览器授权从目标服务器上的 `pcl login` 发起。签到使用本文的 Windows 桌面备选。
 
 ## Linux 云端
 
@@ -25,7 +39,7 @@
    PATH="$PWD/bridge/bin:$PATH" pcl opencode
    ```
 
-4. 用带 `Authorization: Bearer <桥接密钥>` 的请求读取该侧车的 `GET /v1/models`。选一个账号实际可用的模型 ID，填入 [CPA 配置示例](config.example.yaml)，经 CPA 发一个最小请求并核对 Phanthy 账号用量。模型列表是在 PCL 会话启动时加载的。需要更新时，运行 `pcl models` 并重新启动该账号的侧车。
+4. 用带 `Authorization: Bearer <桥接密钥>` 的请求读取该侧车的 `GET /v1/models`。如果希望通过 CPA 自带的 OpenAI 兼容上游接入，可以选一个账号实际可用的模型 ID，填入 [CPA 配置示例](config.example.yaml)。模型列表是在 PCL 会话启动时加载的。需要更新时，运行 `pcl models` 并重新启动该账号的侧车。
 5. 第二个账号重复上述步骤，改用独立的数据目录、桥接密钥、端口和 CPA provider 名称。各账号自己支持的模型分别填写。同一个逻辑模型在不同账号中使用相同的 CPA alias，交给 CPA 的 `round-robin` 选择。账号退出或重新授权后，重新启动相应的 PCL 进程。
 
 PCL 持有账号登录态和随会话变化的本地代理密钥。CPA 配置只需要稳定的桥接密钥。迁移服务器时优先在目标服务器重新授权，浏览器仍可在你的电脑上打开。设备资格须由 Phanthy 在目标环境判定，切换账号无需搬运本机桌面客户端凭证。
@@ -69,4 +83,4 @@ node --test bridge/bridge.test.mjs
 
 ## GitHub 与 CPA 插件商店
 
-CPA 默认从官方注册表读取插件商店。独立的 GitHub 仓库可以使用 `plugins.store-sources` 添加自己的注册表。要进入默认目录，先在插件自己的 GitHub Releases 发布原生动态库，再向官方注册表仓库提交收录 PR。资产需要 `v<版本>` 标签、按系统和架构命名的 ZIP 以及 `checksums.txt`。每个 ZIP 根目录应包含对应插件 ID 的动态库。当前侧车通过 CPA 自带的 OpenAI 兼容配置接入，原生插件开发需要封装 PCL 的进程生命周期和授权流程后才能进入上述发布流程。[CPA 官方插件注册表](https://github.com/router-for-me/CLIProxyAPI-Plugins-Store)
+CPA 可通过 `plugins.store-sources` 添加本项目的注册表。要进入默认目录，需要向官方注册表仓库提交收录 PR。原生包通过 GitHub Releases 发布，各个平台单独打包并提供 `checksums.txt`。[CPA 官方插件注册表](https://github.com/router-for-me/CLIProxyAPI-Plugins-Store)

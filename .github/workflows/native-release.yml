@@ -1,0 +1,74 @@
+name: Native plugin release
+
+on:
+  push:
+    tags: ['v0.2.*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: ubuntu-22.04, cc: gcc, extension: so }
+          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm, cc: gcc, extension: so }
+          - { os: windows, arch: amd64, runner: ubuntu-22.04, cc: x86_64-w64-mingw32-gcc, extension: dll }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache: false
+      - name: Install Windows cross compiler
+        if: matrix.os == 'windows'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Build native library
+        working-directory: native
+        env:
+          CGO_ENABLED: '1'
+          CC: ${{ matrix.cc }}
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p ../out
+          if [ "$GOOS" = linux ]; then go test ./...; fi
+          go build -trimpath -buildmode=c-shared -ldflags="-s -w -X main.version=$version" -o "../out/phanthy-bridge.$EXTENSION" .
+          cd ../out
+          zip -j "phanthy-bridge_${version}_${GOOS}_${GOARCH}.zip" "phanthy-bridge.$EXTENSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phanthy-bridge-${{ matrix.os }}-${{ matrix.arch }}
+          path: out/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: out
+      - name: Publish ZIPs, checksums and sidecar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          git archive --format=tar.gz --prefix="phanthy-cpa-sidecar-$version/" -o "out/phanthy-cpa-sidecar-$version.tar.gz" HEAD
+          cd out
+          sha256sum ./*.zip ./*.tar.gz | sed 's|  \./|  |' > checksums.txt
+          gh release create "$GITHUB_REF_NAME" ./*.zip ./*.tar.gz checksums.txt --verify-tag \
+            --title "Phanthy Bridge $GITHUB_REF_NAME" \
+            --notes 'CPA native provider for Phanthy Code Launcher. Requires the PCL sidecar in the same loopback network namespace. See the README for browser authorization and auth file setup.'
