@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +36,62 @@ func TestModelProtocols(t *testing.T) {
 				t.Fatalf("invalid converted completion: %s", result)
 			}
 		})
+	}
+}
+
+func TestPhanthyNativeRequestsKeepOnlyRequestedProviderOptions(t *testing.T) {
+	ctx := context.Background()
+	body := []byte(`{"model":"fixture","messages":[{"role":"user","content":"hello"}]}`)
+	claude := wireForModel("Phana-5.5s")
+	if err := claude.prepare(ctx, body, false); err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(claude.outbound, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["metadata"] != nil || string(out["max_tokens"]) != "4096" {
+		t.Fatalf("unexpected Messages defaults: %s", claude.outbound)
+	}
+	responses := wireForModel("Phano-6.3a")
+	if err := responses.prepare(ctx, body, false); err != nil {
+		t.Fatal(err)
+	}
+	out = nil
+	if err := json.Unmarshal(responses.outbound, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"include", "reasoning", "parallel_tool_calls", "instructions"} {
+		if _, ok := out[field]; ok {
+			t.Errorf("unexpected %s in Responses: %s", field, responses.outbound)
+		}
+	}
+	if err := responses.prepare(ctx, []byte(`{"messages":[{"role":"user","content":"hello"}],"reasoning_effort":"high","parallel_tool_calls":false}`), true); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(responses.outbound, []byte(`"effort":"high"`)) || !bytes.Contains(responses.outbound, []byte(`"parallel_tool_calls":false`)) {
+		t.Fatalf("explicit options were lost: %s", responses.outbound)
+	}
+}
+
+func TestResponsesTerminalAndUpstreamDiagnostics(t *testing.T) {
+	sse := strings.NewReader("event: response.created\ndata: {\"type\":\"response.created\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\"}}\n\n")
+	data, err := readResponsesTerminal(sse)
+	if err != nil || !bytes.Contains(data, []byte("r1")) {
+		t.Fatalf("terminal response missing: %s %v", data, err)
+	}
+	if _, err := readResponsesTerminal(strings.NewReader("data: {\"type\":\"response.failed\"}\n")); err == nil {
+		t.Fatal("failure event treated as a result")
+	}
+	response := &http.Response{
+		StatusCode: 500, Header: http.Header{"X-Request-Id": {"req-234"}, "Retry-After": {"3"}},
+		Body: io.NopCloser(strings.NewReader(`{"error":{"code":"upstream_error","param":"max_tokens","message":"Bearer secret-data"}}`)),
+	}
+	failure := phanthyModelError(response, "/v1/messages")
+	if failure.HTTPStatus != 500 || failure.RetryAfterSeconds != 3 || !strings.Contains(failure.Message, "upstream_error") ||
+		!strings.Contains(failure.Message, "req-234") || !strings.Contains(failure.Message, "max_tokens") ||
+		strings.Contains(failure.Message, "secret-data") {
+		t.Fatalf("unexpected diagnostic: %#v", failure)
 	}
 }
 

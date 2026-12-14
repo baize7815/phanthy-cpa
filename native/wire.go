@@ -46,8 +46,36 @@ func (w *modelWire) prepare(ctx context.Context, body []byte, stream bool) error
 	if translated.Err != nil {
 		return translated.Err
 	}
-	w.outbound = translated.Body
-	return nil
+	var source, outbound map[string]json.RawMessage
+	if err := json.Unmarshal(body, &source); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(translated.Body, &outbound); err != nil {
+		return err
+	}
+	switch w.format {
+	case tr.FormatClaude:
+		// Do not send the Claude Code identity synthesized by the shared translator.
+		delete(outbound, "metadata")
+		if source["max_tokens"] == nil && source["max_completion_tokens"] == nil && source["reasoning_effort"] == nil {
+			outbound["max_tokens"] = json.RawMessage("4096")
+		}
+	case tr.FormatCodex:
+		// These Codex defaults are not part of a standard Responses request.
+		delete(outbound, "include")
+		if source["reasoning_effort"] == nil {
+			delete(outbound, "reasoning")
+		}
+		if source["parallel_tool_calls"] == nil {
+			delete(outbound, "parallel_tool_calls")
+		}
+		if bytes.Equal(outbound["instructions"], []byte(`""`)) {
+			delete(outbound, "instructions")
+		}
+	}
+	var err error
+	w.outbound, err = json.Marshal(outbound)
+	return err
 }
 
 func (w *modelWire) completion(ctx context.Context, payload []byte) []byte {
@@ -98,4 +126,30 @@ func scanSSE(body io.Reader) *bufio.Scanner {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 4096), 16<<20)
 	return scanner
+}
+
+func readResponsesTerminal(body io.Reader) ([]byte, error) {
+	scanner := scanSSE(io.LimitReader(body, 32<<20))
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		data, ok := bytes.CutPrefix(line, []byte("data:"))
+		if !ok {
+			continue
+		}
+		data = bytes.TrimSpace(data)
+		var event struct{ Type string }
+		if json.Unmarshal(data, &event) != nil {
+			continue
+		}
+		switch event.Type {
+		case "response.completed", "response.incomplete":
+			return bytes.Clone(data), nil
+		case "response.failed", "error":
+			return nil, errors.New("Phanthy returned a generation failure")
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("Phanthy Responses stream ended without a result")
 }

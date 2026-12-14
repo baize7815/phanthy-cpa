@@ -11,14 +11,13 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
 
 const provider = "phanthy-bridge"
 
-var version = "0.2.3"
+var version = "0.2.4"
 var bridgeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
 
 var client = &http.Client{
@@ -264,20 +263,21 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 		httpRequest.Header.Set("Authorization", "Bearer "+c.Key)
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
+	if stream {
+		httpRequest.Header.Set("Accept", "text/event-stream")
+	} else {
+		httpRequest.Header.Set("Accept", "application/json")
+	}
 	response, err := client.Do(httpRequest)
 	if err != nil {
 		cancel()
 		return nil, &rpcError{"phanthy_unavailable", "Phanthy 模型服务未响应，请检查 CPA 服务器的网络。", 502, 0}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		failure := phanthyModelError(response, wire.path)
 		response.Body.Close()
 		cancel()
-		retryAfter, _ := strconv.Atoi(response.Header.Get("Retry-After"))
-		status := response.StatusCode
-		if status < 400 {
-			status = 502
-		}
-		return nil, &rpcError{"phanthy_error", fmt.Sprintf("Phanthy 模型请求失败（HTTP %d）。", response.StatusCode), status, retryAfter}
+		return nil, failure
 	}
 	if stream {
 		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
@@ -296,7 +296,12 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 	}
 	defer cancel()
 	defer response.Body.Close()
-	result, err := io.ReadAll(io.LimitReader(response.Body, 32<<20))
+	var result []byte
+	if wire.path == "/v1/responses" && strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
+		result, err = readResponsesTerminal(response.Body)
+	} else {
+		result, err = io.ReadAll(io.LimitReader(response.Body, 32<<20))
+	}
 	if err != nil || !json.Valid(result) {
 		return nil, &rpcError{"invalid_response", "Phanthy bridge did not return a complete JSON response.", 502, 0}
 	}
