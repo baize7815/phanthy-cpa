@@ -5,31 +5,85 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Phanthy Bridge</title>
   <style>
-    :root { color-scheme: light dark; font: 16px/1.6 system-ui, sans-serif }
-    body { margin: 0; padding: 2rem 1.25rem }
-    main { max-width: 38rem; margin: auto }
-    h1 { margin: 0 0 .5rem }
-    p { margin: .75rem 0 }
-    label { display: block; margin-top: 1rem }
-    input { box-sizing: border-box; width: 100%; padding: .55rem; font: inherit }
-    button { margin: .75rem 0; padding: .4rem .8rem; font: inherit }
+    :root {
+      color-scheme:light; --bg:#f1eee8; --card:#fffdf9; --surface:#f7f4ee;
+      --line:#e3ddd2; --text:#252321; --muted:#686258; --brand:#123c58;
+      --accent:#e6f0f6; --good:#176047; --bad:#a03530;
+      font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;
+    }
+    :root[data-theme="dark"] {
+      color-scheme:dark; --bg:#191a1d; --card:#232429; --surface:#282a31;
+      --line:#3b3d47; --text:#efedf1; --muted:#b9bac4; --brand:#22688e;
+      --accent:#293d4a; --good:#8bdeb4; --bad:#ffada9;
+    }
+    *{box-sizing:border-box} [hidden]{display:none!important}
+    body{margin:0;background:var(--bg);color:var(--text)}
+    main{max-width:980px;margin:auto;padding:clamp(18px,4vw,42px)}
+    h1,h2,p{margin:0} h1{font-size:clamp(26px,4vw,38px);line-height:1.15;letter-spacing:-.04em}
+    h2{font-size:16px;line-height:1.4} p{color:var(--muted)}
+    .top,.section-top,.actions,.row,.auth-link{display:flex;align-items:center;gap:12px}
+    .top,.section-top,.row{justify-content:space-between} .top{margin-bottom:24px;align-items:flex-end;gap:16px}
+    .title{display:flex;align-items:center;gap:14px}.mark{width:46px;height:46px;display:grid;place-items:center;border-radius:14px;background:var(--brand);color:white;font-size:24px;font-weight:750}
+    .subtitle{margin-top:5px}.actions{flex-wrap:wrap}
+    .summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 1px 2px #00000009}
+    .metric{font-size:26px;line-height:1.2;font-weight:700;display:block;margin-top:7px;letter-spacing:-.03em}
+    .caption{color:var(--muted);font-size:12px}.stack{display:grid;gap:14px}
+    .section-top{padding-bottom:10px}.row{padding:13px 0;border-top:1px solid var(--line);align-items:flex-start;gap:14px}
+    .row>div:first-child{min-width:0}.account-name{overflow-wrap:anywhere}.state{margin-left:7px;color:var(--good);font-size:12px;white-space:nowrap}
+    .state.inactive{color:var(--muted)}.state.error{color:var(--bad)}
+    .account-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+    .models{list-style:none;margin:9px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+    .models li{overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 7px;color:var(--muted);font-size:12px}
+    .auth-link{flex-wrap:wrap;margin:10px 0}.inline{display:flex;align-items:center;gap:8px;margin-top:8px}
+    input,button,a.button{font:inherit}
+    input{min-width:0;width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text)}
+    button,a.button{cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;min-height:37px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--text);text-decoration:none;font-weight:600}
+    button.primary,a.primary{background:var(--brand);border-color:var(--brand);color:white}
+    button.small{min-height:29px;padding:4px 8px;font-size:12px}button:disabled{cursor:wait;opacity:.55}
+    :is(button,input,a):focus-visible{outline:2px solid #5186a3;outline-offset:2px}
+    output{display:block;min-height:20px;color:var(--muted);margin-top:12px;overflow-wrap:anywhere}output.error{color:var(--bad)}
+    @media(max-width:560px){.top{align-items:flex-start;flex-direction:column;margin-bottom:16px}.card{padding:13px}.summary{gap:7px}.summary .caption{font-size:11px}.metric{font-size:22px}.row{flex-wrap:wrap}.account-actions{justify-content:flex-start}}
   </style>
   <script src="panel.js" defer></script>
 </head>
 <body>
   <main>
-    <h1>Phanthy Bridge</h1>
-    <p>在 Phanthy 网页登录后，复制浏览器地址栏中的完整回调 URL。跳到本机地址后无法打开页面也可以复制。</p>
-    <label for="key">CPA 管理密钥</label>
-    <input id="key" type="password" autocomplete="off">
-    <button id="start" type="button">生成授权链接</button>
-    <section id="authorize" hidden>
-      <p><a id="link" target="_blank" rel="noopener noreferrer">打开 Phanthy 网页授权</a></p>
-      <label for="result">完整回调 URL</label>
-      <input id="result" autocomplete="off" placeholder="http://127.0.0.1:端口/oauth/callback?code=…&amp;state=…">
-      <button id="finish" type="button">保存账号</button>
+    <header class="top">
+      <div class="title">
+        <span class="mark" aria-hidden="true">P</span>
+        <div><h1>Phanthy Bridge</h1><p class="subtitle">管理 Phanthy 账号与可用模型</p></div>
+      </div>
+      <div class="actions">
+        <button id="reload" type="button">刷新</button>
+        <button id="start" class="primary" type="button">添加账号</button>
+      </div>
+    </header>
+    <section class="summary" aria-label="账号概览">
+      <div class="card"><span class="caption">已授权账号</span><strong id="total" class="metric">—</strong></div>
+      <div class="card"><span class="caption">已启用账号</span><strong id="active" class="metric">—</strong></div>
+      <div class="card"><span class="caption">已注册模型</span><strong id="models" class="metric">—</strong></div>
     </section>
-    <output id="status" role="status"></output>
+    <div class="stack">
+      <section id="connect" class="card" hidden>
+        <h2><label for="key">连接 CPA 管理面板</label></h2>
+        <div class="inline"><input id="key" type="password" autocomplete="off" placeholder="输入 CPA 管理密钥"><button id="connect-button" class="primary" type="button">连接</button></div>
+      </section>
+      <section id="authorize" class="card" hidden>
+        <h2>授权 Phanthy 账号</h2>
+        <div class="auth-link">
+          <a class="button primary" id="link" target="_blank" rel="noopener noreferrer">打开 Phanthy 授权页 ↗</a>
+          <button id="cancel" type="button">关闭</button>
+        </div>
+        <p>登录完成后，复制地址栏中的完整回调 URL，包括浏览器提示无法打开的本机地址。</p>
+        <div class="inline"><input id="result" aria-label="完整回调 URL" autocomplete="off" placeholder="http://127.0.0.1:端口/oauth/callback?code=…&amp;state=…"><button id="finish" class="primary" type="button">保存账号</button></div>
+      </section>
+      <section class="card" aria-label="账号列表">
+        <div class="section-top"><h2>账号与模型</h2></div>
+        <div id="accounts"><p>正在读取账号…</p></div>
+        <output id="status" role="status"></output>
+      </section>
+    </div>
   </main>
 </body>
 </html>

@@ -86,8 +86,21 @@ func TestNativeOAuthLifecycle(t *testing.T) {
 	auth := finished.(map[string]any)["Auth"].(map[string]any)
 	storage := auth["StorageJSON"].([]byte)
 	var c credential
-	if err := json.Unmarshal(storage, &c); err != nil || !c.valid() || len(c.Models) != 1 {
+	if err := json.Unmarshal(storage, &c); err != nil || !c.valid() || len(c.Models) != 2 {
 		t.Fatal("incorrect persisted model mapping")
+	}
+	old := c
+	old.CatalogVersion = 0
+	old.Models = map[string]string{"phanthy/fixture-model": "fixture-model"}
+	oldStorage, _ := json.Marshal(old)
+	discovery, _ := json.Marshal(map[string]any{"StorageJSON": oldStorage})
+	resolved, err := r.modelsForAuth(discovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := resolved.(map[string]any)
+	if len(catalog["Models"].([]map[string]string)) != 2 || catalog["AuthUpdate"] == nil {
+		t.Fatal("existing accounts should refresh the old filtered catalog")
 	}
 	request, _ := json.Marshal(map[string]any{"StorageJSON": storage, "Model": "phanthy/fixture-model", "Payload": []byte(`{"model":"phanthy/fixture-model","messages":[]}`)})
 	if _, err := execute(r, request, false); err != nil {

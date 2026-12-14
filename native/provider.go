@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -19,7 +18,7 @@ import (
 
 const provider = "phanthy-bridge"
 
-var version = "0.2.2"
+var version = "0.2.3"
 var bridgeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
 
 var client = &http.Client{
@@ -49,17 +48,18 @@ type envelope struct {
 }
 
 type credential struct {
-	Type      string            `json:"type"`
-	Label     string            `json:"label"`
-	Port      int               `json:"bridge_port"`
-	Key       string            `json:"bridge_key"`
-	Models    map[string]string `json:"models"`
-	Disabled  bool              `json:"disabled"`
-	ManagedID string            `json:"managed_id,omitempty"`
-	AccountID string            `json:"account_id,omitempty"`
-	Token     string            `json:"access_token,omitempty"`
-	Refresh   string            `json:"refresh_token,omitempty"`
-	ExpiresAt time.Time         `json:"expires_at,omitempty"`
+	Type           string            `json:"type"`
+	Label          string            `json:"label"`
+	Port           int               `json:"bridge_port"`
+	Key            string            `json:"bridge_key"`
+	Models         map[string]string `json:"models"`
+	Disabled       bool              `json:"disabled"`
+	ManagedID      string            `json:"managed_id,omitempty"`
+	AccountID      string            `json:"account_id,omitempty"`
+	Token          string            `json:"access_token,omitempty"`
+	Refresh        string            `json:"refresh_token,omitempty"`
+	ExpiresAt      time.Time         `json:"expires_at,omitempty"`
+	CatalogVersion int               `json:"catalog_version,omitempty"`
 }
 
 func (c credential) valid() bool {
@@ -123,7 +123,7 @@ func handle(r *runtime, method string, raw []byte) (any, error) {
 	case "model.static":
 		return map[string]any{"Provider": provider}, nil
 	case "model.for_auth":
-		return modelsForAuth(raw)
+		return r.modelsForAuth(raw)
 	case "executor.execute", "executor.execute_stream":
 		return execute(r, raw, method == "executor.execute_stream")
 	default:
@@ -164,21 +164,35 @@ func parseAuth(raw []byte) (any, error) {
 	}, nil
 }
 
-func modelsForAuth(raw []byte) (any, error) {
-	var request struct{ StorageJSON []byte }
+func (r *runtime) modelsForAuth(raw []byte) (any, error) {
+	var request struct {
+		StorageJSON []byte
+		AuthID      string
+	}
 	if err := json.Unmarshal(raw, &request); err != nil {
 		return nil, errors.New("CPA supplied an invalid model discovery request")
 	}
 	models := make([]map[string]string, 0)
+	reply := map[string]any{"Provider": provider}
 	var c credential
 	if json.Unmarshal(request.StorageJSON, &c) == nil && c.valid() {
+		if c.Token != "" && c.CatalogVersion < catalogVersion && time.Now().Before(c.ExpiresAt) {
+			ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
+			err := r.discoverModels(ctx, &c)
+			cancel()
+			if err == nil {
+				updated, _ := json.Marshal(c)
+				reply["AuthUpdate"] = map[string]any{"StorageJSON": updated}
+			}
+		}
 		for alias := range c.Models {
 			models = append(models, map[string]string{
 				"ID": alias, "Name": alias, "Object": "model", "OwnedBy": provider, "Type": provider,
 			})
 		}
 	}
-	return map[string]any{"Provider": provider, "Models": models}, nil
+	reply["Models"] = models
+	return reply, nil
 }
 
 func execute(r *runtime, raw []byte, stream bool) (any, error) {
@@ -224,17 +238,28 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 			return nil, &rpcError{"bridge_unavailable", err.Error(), 502, 0}
 		}
 	}
-	endpoint := r.origin() + "/v1/chat/completions"
+	wire := modelWire{path: "/v1/chat/completions", format: "openai", model: model}
+	if c.Token != "" {
+		wire = wireForModel(model)
+	}
+	if err := wire.prepare(ctx, payload, stream); err != nil {
+		cancel()
+		return nil, &rpcError{"invalid_request", err.Error(), 400, 0}
+	}
+	endpoint := r.origin() + wire.path
 	if c.Token == "" {
 		endpoint = fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", c.Port)
 	}
-	httpRequest, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(payload))
+	httpRequest, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(wire.outbound))
 	if err != nil {
 		cancel()
 		return nil, err
 	}
 	if c.Token != "" {
 		setPhanthyHeaders(httpRequest, c.Token)
+		if wire.path == "/v1/messages" {
+			httpRequest.Header.Set("Anthropic-Version", "2023-06-01")
+		}
 	} else {
 		httpRequest.Header.Set("Authorization", "Bearer "+c.Key)
 	}
@@ -265,7 +290,7 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 			defer r.active.Done()
 			defer cancel()
 			defer response.Body.Close()
-			r.forwardStream(ctx, response.Body, request.StreamID)
+			r.forwardStream(ctx, response.Body, request.StreamID, &wire)
 		}()
 		return map[string]any{"headers": http.Header{"Content-Type": {"text/event-stream"}}}, nil
 	}
@@ -274,6 +299,10 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 	result, err := io.ReadAll(io.LimitReader(response.Body, 32<<20))
 	if err != nil || !json.Valid(result) {
 		return nil, &rpcError{"invalid_response", "Phanthy bridge did not return a complete JSON response.", 502, 0}
+	}
+	result = wire.completion(ctx, result)
+	if !json.Valid(result) {
+		return nil, &rpcError{"invalid_response", "Phanthy 返回的模型响应格式无法转换。", 502, 0}
 	}
 	return map[string]any{"Payload": result, "Headers": http.Header{"Content-Type": {"application/json"}}}, nil
 }
@@ -296,20 +325,28 @@ func (r *runtime) watchRequest(ctx context.Context, cancel context.CancelFunc, i
 	}
 }
 
-func (r *runtime) forwardStream(ctx context.Context, body io.Reader, streamID string) {
+func (r *runtime) forwardStream(ctx context.Context, body io.Reader, streamID string, wire *modelWire) {
 	closeArgs := map[string]any{"stream_id": streamID}
 	defer func() { _ = r.callHost("host.stream.close", closeArgs, nil) }()
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 4096), 16<<20)
+	scanner := scanSSE(body)
+	emit := func(payload []byte) error {
+		frame := append([]byte("data: "), payload...)
+		frame = append(frame, '\n', '\n')
+		return r.callHost("host.stream.emit", map[string]any{"stream_id": streamID, "payload": frame}, nil)
+	}
 	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data:") {
-			continue
+		frames, terminal, err := wire.streamChunk(ctx, scanner.Bytes())
+		if err != nil {
+			closeArgs["error"] = err.Error()
+			return
 		}
-		err := r.callHost("host.stream.emit", map[string]any{
-			"stream_id": streamID, "payload": []byte(line + "\n\n"),
-		}, nil)
-		if err != nil || strings.TrimSpace(strings.TrimPrefix(line, "data:")) == "[DONE]" {
+		for _, frame := range frames {
+			if err := emit(frame); err != nil {
+				return
+			}
+		}
+		if terminal {
+			_ = emit([]byte("[DONE]"))
 			return
 		}
 	}

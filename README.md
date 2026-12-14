@@ -16,7 +16,7 @@ https://raw.githubusercontent.com/baize7815/phanthy-cpa/main/registry.json
 
 1. 安装或更新到 **v0.2.2**。从 CPA 的「账号授权 → Phanthy Bridge」点「打开链接」，地址是 `https://code.phanthy.com/oauth/authorize`。原生授权无需在服务器安装 Node、PCL 或桌面客户端。
 2. 在 Phanthy 网页登录。跳转到 `127.0.0.1` 后，复制地址栏里的完整网址，即使浏览器提示页面打不开。把它粘进 CPA 的「回调 URL」并提交。也可以走左侧 Phanthy Bridge 面板。
-3. CPA 保存凭证并列出该账号实际授权的 `phanthy/<模型 ID>`。新账号走一遍相同流程。重新登录同一账号会使用基于 Phanthy 账号与组织的稳定文件名。
+3. CPA 保存凭证并列出该账号实际授权的 `phanthy/<模型 ID>`。模型按 Phanthy 的 Chat Completions、Messages 或 Responses 路由。已有账号可在侧栏面板点「刷新模型」更新目录。新账号走一遍相同流程，重新登录同一账号会使用基于 Phanthy 账号与组织的稳定文件名。
 
 ## 旧版侧车接入
 

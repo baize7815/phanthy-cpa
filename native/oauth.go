@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	phanthyOrigin = "https://code.phanthy.com"
-	oauthClientID = "phanthy-code-cli"
-	oauthScope    = "user:profile user:inference"
+	phanthyOrigin  = "https://code.phanthy.com"
+	oauthClientID  = "phanthy-code-cli"
+	oauthScope     = "user:profile user:inference"
+	catalogVersion = 2
 )
 
 type login struct {
@@ -245,7 +246,11 @@ func (r *runtime) discoverAccount(ctx context.Context, c *credential) error {
 	if c.Label == "Phanthy " {
 		c.Label += c.AccountID[:8]
 	}
-	req, err = http.NewRequestWithContext(ctx, http.MethodGet, r.origin()+"/api/phanthy_code/models", nil)
+	return r.discoverModels(ctx, c)
+}
+
+func (r *runtime) discoverModels(ctx context.Context, c *credential) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.origin()+"/api/phanthy_code/models", nil)
 	if err != nil {
 		return err
 	}
@@ -254,20 +259,18 @@ func (r *runtime) discoverAccount(ctx context.Context, c *credential) error {
 	if err := readPhanthyJSON(req, &catalog, "Phanthy 模型目录"); err != nil {
 		return err
 	}
-	c.Models = make(map[string]string)
+	models := make(map[string]string)
 	for _, item := range catalog.Models {
 		id := strings.TrimSpace(item.ID)
-		lower := strings.ToLower(id)
-		// PCL uses other wire protocols for these families.
-		if id != "" && !strings.Contains(lower, "claude") && !strings.HasPrefix(lower, "phana") &&
-			!strings.HasPrefix(lower, "phano") && !strings.HasPrefix(lower, "gpt") &&
-			lower != "phanthy-pro" && lower != "phanthy-ultra" {
-			c.Models["phanthy/"+id] = id
+		if id != "" {
+			models["phanthy/"+id] = id
 		}
 	}
-	if len(c.Models) == 0 {
-		return errors.New("账号已授权，但 Phanthy 未返回 Chat Completions 可用模型。")
+	if len(models) == 0 {
+		return errors.New("账号已授权，但 Phanthy 未返回可用模型。")
 	}
+	c.Models = models
+	c.CatalogVersion = catalogVersion
 	return nil
 }
 
@@ -295,6 +298,11 @@ func (r *runtime) refreshAuth(raw []byte) (any, error) {
 		return nil, err
 	}
 	token.apply(&c)
+	// Refreshing the catalog is best effort once a rotating refresh token has
+	// been redeemed. Always return the new credentials to CPA for persistence.
+	modelCtx, modelCancel := context.WithTimeout(r.ctx, 5*time.Second)
+	_ = r.discoverModels(modelCtx, &c)
+	modelCancel()
 	storage, err := json.Marshal(c)
 	if err != nil {
 		return nil, err
