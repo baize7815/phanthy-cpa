@@ -3,6 +3,15 @@ name: Native plugin release
 on:
   push:
     tags: ['v0.2.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -18,6 +27,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.5'
@@ -37,7 +48,8 @@ jobs:
           EXTENSION: ${{ matrix.extension }}
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#v}
+          [[ "$RELEASE_TAG" =~ ^v0\.2\.[0-9]+$ ]]
+          version=${RELEASE_TAG#v}
           mkdir -p ../out
           if [ "$GOOS" = linux ]; then go test ./...; fi
           go build -trimpath -buildmode=c-shared -ldflags="-s -w -X main.version=$version" -o "../out/phanthy-bridge.$EXTENSION" .
@@ -56,6 +68,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
@@ -65,10 +79,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#v}
+          [[ "$RELEASE_TAG" =~ ^v0\.2\.[0-9]+$ ]]
+          version=${RELEASE_TAG#v}
           git archive --format=tar.gz --prefix="phanthy-cpa-sidecar-$version/" -o "out/phanthy-cpa-sidecar-$version.tar.gz" HEAD
           cd out
           sha256sum ./*.zip ./*.tar.gz | sed 's|  \./|  |' > checksums.txt
-          gh release create "$GITHUB_REF_NAME" ./*.zip ./*.tar.gz checksums.txt --verify-tag \
-            --title "Phanthy Bridge $GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz checksums.txt --verify-tag \
+            --title "Phanthy Bridge $RELEASE_TAG" \
             --notes 'CPA native provider for Phanthy Code Launcher. Requires the PCL sidecar in the same loopback network namespace. See the README for browser authorization and auth file setup.'
