@@ -12,11 +12,24 @@
 https://raw.githubusercontent.com/baize7815/phanthy-cpa/main/registry.json
 ```
 
-1. 按下方「Linux 云端」的前三步完成 `pcl login` 并启动侧车。插件和侧车需要共享 `127.0.0.1`。登录时使用你自己电脑上的浏览器。
+可用侧栏的 **Phanthy Bridge** 发起浏览器授权，也可以手工导入已启动的外部侧车。
+
+1. 手工接入时，按下方「Linux 云端」的前三步完成 `pcl login` 并启动侧车。插件和侧车需要共享 `127.0.0.1`。登录时使用你自己电脑上的浏览器。
 2. 在服务器上请求侧车的 `GET /v1/models`，从返回结果选模型。将 [账号文件示例](phanthy-account-a.example.json) 中的端口、桥接密钥和实际模型 ID 换成你的配置，通过 CPA「凭证文件」上传为 `phanthy-account-a.json`。
 3. 用 CPA 请求 `phanthy-chat`。多个账号使用独立的侧车和账号文件，可以用相同别名加入 CPA 轮询。通过原生插件接入时，CPA 直接读取凭证文件中的模型映射。
 
-原生插件的「Phanthy Bridge」负责账号解析、模型注册和请求转发。浏览器授权从目标服务器上的 `pcl login` 发起。签到使用本文的 Windows 桌面备选。
+### 在 CPA 网页里授权
+
+在运行 CPA 的 Linux 服务环境中准备 Node.js 与 `phanthy-code-launcher@0.4.4`。解压本版本的侧车包，为 **CPA 服务进程**设置以下两个环境变量，再重启 CPA。Docker 部署时，PCL、Node 和桥接目录都应在 CPA 容器内可用。把状态目录挂载到持久卷。
+
+```sh
+PHANTHY_CPA_BRIDGE_DIR=/opt/phanthy-cpa/bridge
+PHANTHY_CPA_STATE_DIR=/var/lib/phanthy-cpa
+```
+
+`PHANTHY_CPA_BRIDGE_DIR` 应含可执行的 `bin/opencode`，`PHANTHY_CPA_STATE_DIR` 需要允许 CPA 服务用户写入。也要确保 CPA 服务的 `PATH` 能找到 `pcl` 和 `node`。
+
+随后点击左侧 **Phanthy Bridge**，输入 CPA 管理密钥，点「生成授权链接」。登录 Phanthy 后，把成功页提供的 `code#state` 或含这两个字段的完整网址粘回面板，再点「保存账号」。CPA 会保存该账号的独立凭证，并加载可用的 `phanthy/<模型 ID>`。新增账号时重新发起授权，可用独立浏览器配置切换账号。PCL 按账号持久化登录态，插件在请求时启动和维护对应的本地侧车。签到使用本文的 Windows 桌面备选。
 
 ## Linux 云端
 

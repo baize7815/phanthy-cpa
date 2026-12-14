@@ -14,10 +14,13 @@ import (
 )
 
 type runtime struct {
-	host   *C.cpa_host
-	ctx    context.Context
-	cancel context.CancelFunc
-	active sync.WaitGroup
+	host    *C.cpa_host
+	ctx     context.Context
+	cancel  context.CancelFunc
+	active  sync.WaitGroup
+	mu      sync.Mutex
+	logins  map[string]*login
+	bridges map[string]bool
 }
 
 var lifecycle struct {
@@ -76,6 +79,7 @@ func dispatch(name string, raw []byte) (any, error) {
 	if name == "plugin.quiesce" || name == "plugin.shutdown" {
 		r.cancel()
 		r.active.Wait()
+		r.logins, r.bridges = nil, nil
 		lifecycle.Unlock()
 		return struct{}{}, nil
 	}

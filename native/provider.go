@@ -19,7 +19,7 @@ import (
 
 const provider = "phanthy-bridge"
 
-var version = "0.2.0"
+var version = "0.2.1"
 var bridgeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
 
 var client = &http.Client{
@@ -49,12 +49,13 @@ type envelope struct {
 }
 
 type credential struct {
-	Type     string            `json:"type"`
-	Label    string            `json:"label"`
-	Port     int               `json:"bridge_port"`
-	Key      string            `json:"bridge_key"`
-	Models   map[string]string `json:"models"`
-	Disabled bool              `json:"disabled"`
+	Type      string            `json:"type"`
+	Label     string            `json:"label"`
+	Port      int               `json:"bridge_port"`
+	Key       string            `json:"bridge_key"`
+	Models    map[string]string `json:"models"`
+	Disabled  bool              `json:"disabled"`
+	ManagedID string            `json:"managed_id,omitempty"`
 }
 
 func (c credential) valid() bool {
@@ -71,6 +72,7 @@ func registration() any {
 		},
 		"capabilities": map[string]any{
 			"auth_provider": true, "model_provider": true, "executor": true,
+			"management_api":          true,
 			"executor_model_scope":    "oauth",
 			"executor_input_formats":  []string{"chat-completions"},
 			"executor_output_formats": []string{"chat-completions"},
@@ -86,8 +88,12 @@ func handle(r *runtime, method string, raw []byte) (any, error) {
 		return parseAuth(raw)
 	case "auth.refresh":
 		return map[string]any{"NextRefreshAfter": time.Now().Add(24 * time.Hour)}, nil
-	case "auth.login.start", "auth.login.poll":
-		return nil, &rpcError{"pcl_login_required", "Use pcl login on the bridge host, then upload the bridge credential in CPA.", 400, 0}
+	case "auth.login.start":
+		return r.startLogin()
+	case "auth.login.poll":
+		return r.pollLogin(raw)
+	case "management.register", "management.handle":
+		return management(method, raw)
 	case "model.static":
 		return map[string]any{"Provider": provider}, nil
 	case "model.for_auth":
@@ -191,6 +197,12 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 	if request.CallbackID != "" {
 		r.active.Add(1)
 		go r.watchRequest(ctx, cancel, request.CallbackID)
+	}
+	if c.ManagedID != "" {
+		if err := r.ensureBridge(ctx, c); err != nil {
+			cancel()
+			return nil, &rpcError{"bridge_unavailable", err.Error(), 502, 0}
+		}
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", c.Port)
 	httpRequest, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
