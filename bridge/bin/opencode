@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+if [ "${1:-}" = "--version" ]; then
+  printf '%s\n' 'phanthy-cpa-bridge 0.1.0'
+  exit 0
+fi
+exec node "$(dirname "$0")/../bridge.mjs"

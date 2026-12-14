@@ -1,0 +1,21 @@
+# Merge into the corresponding sections of the existing CPA config.
+# Use the exact model ID returned by each bridge. Use the same alias for rotation.
+routing:
+  strategy: round-robin
+
+api-keys:
+  openai-compatibility:
+    - name: phanthy-account-a
+      base-url: http://127.0.0.1:8821/v1
+      keys:
+        - api-key: "REPLACE_WITH_BRIDGE_KEY_A"
+      models:
+        - name: "REPLACE_WITH_PCL_MODEL_ID"
+          alias: phanthy-chat
+    - name: phanthy-account-b
+      base-url: http://127.0.0.1:8822/v1
+      keys:
+        - api-key: "REPLACE_WITH_BRIDGE_KEY_B"
+      models:
+        - name: "REPLACE_WITH_PCL_MODEL_ID"
+          alias: phanthy-chat
