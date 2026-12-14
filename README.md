@@ -1,6 +1,6 @@
 # Phanthy 账号接入 CLIProxyAPI
 
-这个项目使用 Phanthy 官网链接的 [Phanthy Code Launcher（PCL）](https://www.npmjs.com/package/phanthy-code-launcher) 完成网页授权、读取账号模型目录、续期和发起模型请求。侧车从 PCL 为 OpenCode 启动的临时代理取得连接，在本机向 CPA 提供 OpenAI Chat Completions。原生插件把每个桥接账号交给 CPA 独立管理和轮询。账号登录和续期由云端侧车持有，需要 Node 和 PCL。
+原生插件在 CPA 进程内发起 Phanthy 网页授权、读取该账号的模型目录、保存和更新凭证，并将 Chat Completions 转发到 Phanthy。CPA 使用本身的账号池管理和轮询多个凭证。
 
 [Phanthy 个人套餐](https://code.phanthy.com/token-plan) 将 CLI 权益列在标准版和专业版。先用一个有 CLI 权益的账号验证服务端允许该部署、实际模型请求成功并扣到预期的积分池。浏览器授权成功、模型在目录里和实际能够推理是三个不同的验证点。
 
@@ -12,26 +12,15 @@
 https://raw.githubusercontent.com/baize7815/phanthy-cpa/main/registry.json
 ```
 
-可用侧栏的 **Phanthy Bridge** 发起浏览器授权，也可以手工导入已启动的外部侧车。
-
-1. 手工接入时，按下方「Linux 云端」的前三步完成 `pcl login` 并启动侧车。插件和侧车需要共享 `127.0.0.1`。登录时使用你自己电脑上的浏览器。
-2. 在服务器上请求侧车的 `GET /v1/models`，从返回结果选模型。将 [账号文件示例](phanthy-account-a.example.json) 中的端口、桥接密钥和实际模型 ID 换成你的配置，通过 CPA「凭证文件」上传为 `phanthy-account-a.json`。
-3. 用 CPA 请求 `phanthy-chat`。多个账号使用独立的侧车和账号文件，可以用相同别名加入 CPA 轮询。通过原生插件接入时，CPA 直接读取凭证文件中的模型映射。
-
 ### 在 CPA 网页里授权
 
-在运行 CPA 的 Linux 服务环境中准备 Node.js 与 `phanthy-code-launcher@0.4.4`。解压本版本的侧车包，为 **CPA 服务进程**设置以下两个环境变量，再重启 CPA。Docker 部署时，PCL、Node 和桥接目录都应在 CPA 容器内可用。把状态目录挂载到持久卷。
+1. 安装或更新到 **v0.2.2**。从 CPA 的「账号授权 → Phanthy Bridge」点「打开链接」，地址是 `https://code.phanthy.com/oauth/authorize`。原生授权无需在服务器安装 Node、PCL 或桌面客户端。
+2. 在 Phanthy 网页登录。跳转到 `127.0.0.1` 后，复制地址栏里的完整网址，即使浏览器提示页面打不开。把它粘进 CPA 的「回调 URL」并提交。也可以走左侧 Phanthy Bridge 面板。
+3. CPA 保存凭证并列出该账号实际授权的 `phanthy/<模型 ID>`。新账号走一遍相同流程。重新登录同一账号会使用基于 Phanthy 账号与组织的稳定文件名。
 
-```sh
-PHANTHY_CPA_BRIDGE_DIR=/opt/phanthy-cpa/bridge
-PHANTHY_CPA_STATE_DIR=/var/lib/phanthy-cpa
-```
+## 旧版侧车接入
 
-`PHANTHY_CPA_BRIDGE_DIR` 应含可执行的 `bin/opencode`，`PHANTHY_CPA_STATE_DIR` 需要允许 CPA 服务用户写入。也要确保 CPA 服务的 `PATH` 能找到 `pcl` 和 `node`。
-
-随后点击左侧 **Phanthy Bridge**，输入 CPA 管理密钥，点「生成授权链接」。登录 Phanthy 后，把成功页提供的 `code#state` 或含这两个字段的完整网址粘回面板，再点「保存账号」。CPA 会保存该账号的独立凭证，并加载可用的 `phanthy/<模型 ID>`。新增账号时重新发起授权，可用独立浏览器配置切换账号。PCL 按账号持久化登录态，插件在请求时启动和维护对应的本地侧车。签到使用本文的 Windows 桌面备选。
-
-## Linux 云端
+下面的步骤适用于已有的侧车配置。[账号凭证示例](phanthy-account-a.example.json) 和 [CPA 配置示例](config.example.yaml) 可用于保留这一接入方式。
 
 1. 在与 CPA 相同的网络命名空间准备 Node 22.13+ 或 24 LTS，以及 `npm install -g phanthy-code-launcher@0.4.4`。如果 CPA 在容器中，容器里的 `127.0.0.1` 和宿主不同。CPA 配置和侧车需要共享回环地址。
 2. 在项目目录运行以下命令，为第一个账号建立独立的 PCL 数据目录。执行 `pcl login` 后按终端提示打开官方网页，授权结果回填到发起登录的终端。切换浏览器账号时使用独立浏览器配置或无痕窗口。

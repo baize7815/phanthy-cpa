@@ -14,13 +14,14 @@ import (
 )
 
 type runtime struct {
-	host    *C.cpa_host
-	ctx     context.Context
-	cancel  context.CancelFunc
-	active  sync.WaitGroup
-	mu      sync.Mutex
-	logins  map[string]*login
-	bridges map[string]bool
+	host           *C.cpa_host
+	ctx            context.Context
+	cancel         context.CancelFunc
+	active         sync.WaitGroup
+	mu             sync.Mutex
+	logins         map[string]*login
+	bridges        map[string]bool
+	identityOrigin string
 }
 
 var lifecycle struct {

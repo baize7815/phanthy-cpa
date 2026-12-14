@@ -5,7 +5,7 @@
       "id": "phanthy-bridge",
       "name": "Phanthy Bridge",
       "version": "0.2.1",
-      "description": "Routes CLIProxyAPI requests through a local Phanthy Code Launcher sidecar, with independent credentials and account rotation.",
+      "description": "Phanthy browser authorization, per-account model catalogs and account rotation in CLIProxyAPI.",
       "author": "baize7815",
       "repository": "https://github.com/baize7815/phanthy-cpa",
       "homepage": "https://github.com/baize7815/phanthy-cpa",

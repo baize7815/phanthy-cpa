@@ -19,15 +19,14 @@
 <body>
   <main>
     <h1>Phanthy Bridge</h1>
-    <p><!--SETUP_STATUS--></p>
-    <p><a href="https://github.com/baize7815/phanthy-cpa#在-cpa-网页里授权" target="_blank" rel="noopener noreferrer">云服务器部署说明</a></p>
+    <p>在 Phanthy 网页登录后，复制浏览器地址栏中的完整回调 URL。跳到本机地址后无法打开页面也可以复制。</p>
     <label for="key">CPA 管理密钥</label>
     <input id="key" type="password" autocomplete="off">
     <button id="start" type="button">生成授权链接</button>
     <section id="authorize" hidden>
       <p><a id="link" target="_blank" rel="noopener noreferrer">打开 Phanthy 网页授权</a></p>
-      <label for="result">Phanthy 成功页的完整授权结果</label>
-      <input id="result" autocomplete="off" placeholder="粘贴 code#state 或完整成功页网址">
+      <label for="result">完整回调 URL</label>
+      <input id="result" autocomplete="off" placeholder="http://127.0.0.1:端口/oauth/callback?code=…&amp;state=…">
       <button id="finish" type="button">保存账号</button>
     </section>
     <output id="status" role="status"></output>

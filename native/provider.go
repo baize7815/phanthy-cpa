@@ -19,7 +19,7 @@ import (
 
 const provider = "phanthy-bridge"
 
-var version = "0.2.1"
+var version = "0.2.2"
 var bridgeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
 
 var client = &http.Client{
@@ -56,11 +56,37 @@ type credential struct {
 	Models    map[string]string `json:"models"`
 	Disabled  bool              `json:"disabled"`
 	ManagedID string            `json:"managed_id,omitempty"`
+	AccountID string            `json:"account_id,omitempty"`
+	Token     string            `json:"access_token,omitempty"`
+	Refresh   string            `json:"refresh_token,omitempty"`
+	ExpiresAt time.Time         `json:"expires_at,omitempty"`
 }
 
 func (c credential) valid() bool {
-	return c.Type == provider && c.Port >= 1024 && c.Port <= 65535 &&
-		bridgeKey.MatchString(c.Key) && len(c.Models) > 0
+	if c.Type != provider || len(c.Models) == 0 {
+		return false
+	}
+	if c.Token != "" {
+		return managedID.MatchString(c.AccountID) && !c.ExpiresAt.IsZero() && !strings.ContainsAny(c.Token+c.Refresh, "\r\n")
+	}
+	return c.Port >= 1024 && c.Port <= 65535 && bridgeKey.MatchString(c.Key)
+}
+
+func (c credential) nextRefresh() time.Time {
+	if c.Refresh == "" {
+		return time.Now().Add(24 * time.Hour)
+	}
+	lead := min(2*time.Minute, time.Until(c.ExpiresAt)/4)
+	return c.ExpiresAt.Add(-max(0, lead))
+}
+
+func authData(name string, c credential, raw []byte) map[string]any {
+	return map[string]any{
+		"Provider": provider, "ID": name, "FileName": name, "Label": c.Label,
+		"Disabled": c.Disabled, "StorageJSON": raw,
+		"Attributes":       map[string]string{"auth_provider": provider},
+		"NextRefreshAfter": c.nextRefresh(),
+	}
 }
 
 func registration() any {
@@ -87,7 +113,7 @@ func handle(r *runtime, method string, raw []byte) (any, error) {
 	case "auth.parse":
 		return parseAuth(raw)
 	case "auth.refresh":
-		return map[string]any{"NextRefreshAfter": time.Now().Add(24 * time.Hour)}, nil
+		return r.refreshAuth(raw)
 	case "auth.login.start":
 		return r.startLogin()
 	case "auth.login.poll":
@@ -118,7 +144,7 @@ func parseAuth(raw []byte) (any, error) {
 		return map[string]any{"Handled": false}, nil
 	}
 	if !c.valid() {
-		return nil, errors.New("invalid Phanthy Bridge credential: check bridge_port, bridge_key and models")
+		return nil, errors.New("invalid Phanthy credential")
 	}
 	for alias, model := range c.Models {
 		if alias == "" || model == "" || strings.TrimSpace(alias) != alias || strings.TrimSpace(model) != model {
@@ -129,18 +155,12 @@ func parseAuth(raw []byte) (any, error) {
 	if name == "." || name == "" {
 		return nil, errors.New("Phanthy Bridge needs an auth file name")
 	}
-	label := c.Label
-	if label == "" {
-		label = strings.TrimSuffix(name, ".json")
+	if c.Label == "" {
+		c.Label = strings.TrimSuffix(name, ".json")
 	}
 	return map[string]any{
 		"Handled": true,
-		"Auth": map[string]any{
-			"Provider": provider, "ID": name, "FileName": name, "Label": label,
-			"Disabled": c.Disabled, "StorageJSON": request.RawJSON,
-			"Attributes":       map[string]string{"auth_provider": provider},
-			"NextRefreshAfter": time.Now().Add(24 * time.Hour),
-		},
+		"Auth":    authData(name, c, request.RawJSON),
 	}, nil
 }
 
@@ -198,24 +218,31 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 		r.active.Add(1)
 		go r.watchRequest(ctx, cancel, request.CallbackID)
 	}
-	if c.ManagedID != "" {
+	if c.Token == "" && c.ManagedID != "" {
 		if err := r.ensureBridge(ctx, c); err != nil {
 			cancel()
 			return nil, &rpcError{"bridge_unavailable", err.Error(), 502, 0}
 		}
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", c.Port)
-	httpRequest, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
+	endpoint := r.origin() + "/v1/chat/completions"
+	if c.Token == "" {
+		endpoint = fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", c.Port)
+	}
+	httpRequest, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(payload))
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	httpRequest.Header.Set("Authorization", "Bearer "+c.Key)
+	if c.Token != "" {
+		setPhanthyHeaders(httpRequest, c.Token)
+	} else {
+		httpRequest.Header.Set("Authorization", "Bearer "+c.Key)
+	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(httpRequest)
 	if err != nil {
 		cancel()
-		return nil, &rpcError{"bridge_unavailable", "Phanthy bridge did not respond. Check the PCL sidecar listening on the configured port.", 502, 0}
+		return nil, &rpcError{"phanthy_unavailable", "Phanthy 模型服务未响应，请检查 CPA 服务器的网络。", 502, 0}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		response.Body.Close()
@@ -225,7 +252,7 @@ func execute(r *runtime, raw []byte, stream bool) (any, error) {
 		if status < 400 {
 			status = 502
 		}
-		return nil, &rpcError{"bridge_error", fmt.Sprintf("Phanthy bridge returned HTTP %d.", response.StatusCode), status, retryAfter}
+		return nil, &rpcError{"phanthy_error", fmt.Sprintf("Phanthy 模型请求失败（HTTP %d）。", response.StatusCode), status, retryAfter}
 	}
 	if stream {
 		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
