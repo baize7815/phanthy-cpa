@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "plugins": [
     {
       "id": "phanthy-bridge",
@@ -9,8 +9,68 @@
       "author": "baize7815",
       "repository": "https://github.com/baize7815/phanthy-cpa",
       "homepage": "https://github.com/baize7815/phanthy-cpa",
-      "tags": ["provider", "phanthy", "cliproxyapi"],
-      "install": { "type": "github-release" }
+      "tags": [
+        "provider",
+        "phanthy",
+        "cliproxyapi"
+      ],
+      "install": {
+        "type": "direct",
+        "artifacts": [
+          {
+            "goos": "linux",
+            "goarch": "amd64",
+            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.1/phanthy-bridge_0.2.1_linux_amd64.zip",
+            "sha256": "3e5d289d31478df2a4132a8f37f42b4ec72181711599ea197037a3945dd58164",
+            "size": 2842067
+          },
+          {
+            "goos": "linux",
+            "goarch": "arm64",
+            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.1/phanthy-bridge_0.2.1_linux_arm64.zip",
+            "sha256": "84e1ab6216d6caf94da1e9684bd19cc99263c0e73127547588686054f54af5a9",
+            "size": 2581139
+          },
+          {
+            "goos": "windows",
+            "goarch": "amd64",
+            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.1/phanthy-bridge_0.2.1_windows_amd64.zip",
+            "sha256": "531285f8e69778687b05ee991ff44dfe83ce7a0dfae65da2827f84be6be09581",
+            "size": 2770113
+          }
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.0/phanthy-bridge_0.2.0_linux_amd64.zip",
+                "sha256": "71a78d149353b645048d59376b82554fc3952d716dadca5752d6f05661c9855c",
+                "size": 2760846
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.0/phanthy-bridge_0.2.0_linux_arm64.zip",
+                "sha256": "a9c6c742a22ba835b02742587d4b2a214c247098c9daaccfecaac9fdc7dbbc60",
+                "size": 2507605
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.0/phanthy-bridge_0.2.0_windows_amd64.zip",
+                "sha256": "845deea96b55f12983071136f6f94f3a2d80d6087a0692968ae3acaca5364a05",
+                "size": 2686114
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

@@ -96,4 +96,4 @@ node --test bridge/bridge.test.mjs
 
 ## GitHub 与 CPA 插件商店
 
-CPA 可通过 `plugins.store-sources` 添加本项目的注册表。要进入默认目录，需要向官方注册表仓库提交收录 PR。原生包通过 GitHub Releases 发布，各个平台单独打包并提供 `checksums.txt`。[CPA 官方插件注册表](https://github.com/router-for-me/CLIProxyAPI-Plugins-Store)
+CPA 可通过 `plugins.store-sources` 添加本项目的注册表。这个源使用 CPA schema 2 的直接安装方式，在注册表中列出当前版本、平台 ZIP 与 SHA-256。发布工作流在 GitHub Release 上传完毕后更新注册表。要进入 CPA 默认目录，需要向官方注册表仓库提交收录 PR。[CPA 官方插件注册表](https://github.com/router-for-me/CLIProxyAPI-Plugins-Store)
