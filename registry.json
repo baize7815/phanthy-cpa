@@ -4,7 +4,7 @@
     {
       "id": "phanthy-bridge",
       "name": "Phanthy Bridge",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "description": "Phanthy browser authorization, per-account model catalogs and account rotation in CLIProxyAPI.",
       "author": "baize7815",
       "repository": "https://github.com/baize7815/phanthy-cpa",
@@ -20,27 +20,56 @@
           {
             "goos": "linux",
             "goarch": "amd64",
-            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.3/phanthy-bridge_0.2.3_linux_amd64.zip",
-            "sha256": "022a99250fb94ae32a656a0834ff6ded96f9a7867d37e39c7c8bd6a091d9da06",
-            "size": 7607164
+            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.4/phanthy-bridge_0.2.4_linux_amd64.zip",
+            "sha256": "c0e4ff2ef44613cced0c4b2ed6cae4a00869b0cfbb97db604494309bf4973ada",
+            "size": 7610335
           },
           {
             "goos": "linux",
             "goarch": "arm64",
-            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.3/phanthy-bridge_0.2.3_linux_arm64.zip",
-            "sha256": "cae6ba1d1864351ee4c1e307bd77f0bc113f91f736e43cc2a70f2b1f06f2ddf9",
-            "size": 6855106
+            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.4/phanthy-bridge_0.2.4_linux_arm64.zip",
+            "sha256": "05c31ec2a84677feb2a2c02f8580ed0c89b6f0d0e6cdee689a981c3902470671",
+            "size": 6859199
           },
           {
             "goos": "windows",
             "goarch": "amd64",
-            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.3/phanthy-bridge_0.2.3_windows_amd64.zip",
-            "sha256": "fb1eb02ca16d71a2da49a80ca590665db8d1f9f83a30004846e39ca37eebc2f6",
-            "size": 7428642
+            "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.4/phanthy-bridge_0.2.4_windows_amd64.zip",
+            "sha256": "85e08ee19dfd576d5c4f554554551b56f67273ee8a7bb0a9007775b5e23c9863",
+            "size": 7433079
           }
         ]
       },
       "versions": [
+        {
+          "version": "0.2.3",
+          "install": {
+            "type": "direct",
+            "artifacts": [
+              {
+                "goos": "linux",
+                "goarch": "amd64",
+                "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.3/phanthy-bridge_0.2.3_linux_amd64.zip",
+                "sha256": "022a99250fb94ae32a656a0834ff6ded96f9a7867d37e39c7c8bd6a091d9da06",
+                "size": 7607164
+              },
+              {
+                "goos": "linux",
+                "goarch": "arm64",
+                "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.3/phanthy-bridge_0.2.3_linux_arm64.zip",
+                "sha256": "cae6ba1d1864351ee4c1e307bd77f0bc113f91f736e43cc2a70f2b1f06f2ddf9",
+                "size": 6855106
+              },
+              {
+                "goos": "windows",
+                "goarch": "amd64",
+                "url": "https://github.com/baize7815/phanthy-cpa/releases/download/v0.2.3/phanthy-bridge_0.2.3_windows_amd64.zip",
+                "sha256": "fb1eb02ca16d71a2da49a80ca590665db8d1f9f83a30004846e39ca37eebc2f6",
+                "size": 7428642
+              }
+            ]
+          }
+        },
         {
           "version": "0.2.2",
           "install": {
